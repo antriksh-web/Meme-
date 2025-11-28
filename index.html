@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Supabase Uploader — Videos & Images (Premium)</title>
+
+<!-- Minimal reset + Netflix-like dark theme -->
+<style>
+  :root{
+    --bg:#0f1720; --card:#0b1220; --muted:#9aa4b2; --accent:#ff3b3b;
+    --primary:#06f; --glass: rgba(255,255,255,0.03);
+  }
+  html,body{height:100%; margin:0; font-family:Inter,system-ui,Segoe UI,Roboto,Arial; background:var(--bg); color:#e6eef6}
+  .wrap{max-width:1200px;margin:28px auto;padding:16px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+  h1{margin:0;font-size:20px}
+  .small{color:var(--muted);font-size:13px}
+  .authBox{display:flex;gap:8px;align-items:center}
+  input[type="email"], input[type="password"]{padding:8px 10px;border-radius:8px;background:var(--card);border:1px solid rgba(255,255,255,0.03);color:#e6eef6}
+  button{background:var(--primary); color:#fff; border:none; padding:8px 12px; border-radius:8px; cursor:pointer}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06); color:var(--muted); padding:6px 10px}
+  .grid{display:grid;grid-template-columns:1fr 380px; gap:20px;margin-top:20px}
+  /* Right panel upload boxes */
+  .panel{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:16px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+  .uploadArea{border:2px dashed rgba(255,255,255,0.03); padding:14px;border-radius:10px;text-align:center;cursor:pointer}
+  .uploadArea.dragover{border-color:rgba(6,122,255,0.9); background:rgba(6,122,255,0.03)}
+  .status{font-size:13px;color:var(--muted);margin-top:8px}
+  .progress{height:8px;background:rgba(255,255,255,0.04);border-radius:8px;overflow:hidden;margin-top:8px}
+  .progress > i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--primary),#48b7ff);transition:width 240ms linear}
+  /* Galleries */
+  .gallery{margin-top:8px; display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px}
+  .card{background:var(--card); border-radius:10px; overflow:hidden; position:relative; box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+  .card video, .card img{width:100%; height:150px; object-fit:cover; display:block; background:#000}
+  .card .meta{padding:8px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .meta .name{font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#e6eef6}
+  .actions{display:flex;gap:6px}
+  .btn{background:transparent;border:1px solid rgba(255,255,255,0.04); color:var(--muted); padding:6px 8px;border-radius:6px; font-size:13px; cursor:pointer}
+  .btn.danger{border-color:rgba(255,80,80,0.2); color:#ff9ba6}
+  .hoverPreview{position:absolute;inset:0;opacity:0;transition:opacity .18s; display:flex; align-items:center; justify-content:center}
+  .card:hover .hoverPreview{opacity:1; background:linear-gradient(0deg, rgba(0,0,0,0.45), rgba(0,0,0,0.15))}
+  /* Admin */
+  .adminPanel{margin-top:12px;padding:10px;border-radius:8px;background:rgba(255,255,255,0.02); font-size:14px}
+  .footer{margin-top:24px;color:var(--muted);font-size:13px;text-align:center}
+  @media (max-width:900px){ .grid{grid-template-columns:1fr} .panel{order:2} }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Uploader — Videos & Images</h1>
+      <div class="small">Project: <strong class="small" id="projectUrl">wlrblfoznytncheudbpl.supabase.co</strong></div>
+    </div>
+
+    <div class="authBox">
+      <div id="userInfo" class="small">Not signed in</div>
+      <input id="emailIn" type="email" placeholder="email" />
+      <input id="passIn" type="password" placeholder="password" />
+      <button id="signupBtn">Sign Up</button>
+      <button id="signinBtn">Sign In</button>
+      <button id="signoutBtn" class="ghost" style="display:none">Sign Out</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- LEFT: Galleries -->
+    <main>
+      <section class="panel">
+        <h2 style="margin:0;color:#fff">Videos (Netflix style)</h2>
+        <div class="small" style="margin-top:6px">Hover a card to preview; admins can delete or rename.</div>
+
+        <div style="margin-top:12px;">
+          <div id="videoGallery" class="gallery"></div>
+        </div>
+      </section>
+
+      <section class="panel" style="margin-top:18px">
+        <h2 style="margin:0;color:#fff">Images</h2>
+        <div class="small" style="margin-top:6px">Click to open, admins can delete/rename.</div>
+        <div style="margin-top:12px;">
+          <div id="imageGallery" class="gallery"></div>
+        </div>
+      </section>
+
+      <div class="footer">Built with Supabase • Replace ADMINS[] inside the script to set admin accounts</div>
+    </main>
+
+    <!-- RIGHT: Upload + Admin -->
+    <aside>
+      <div class="panel">
+        <h2 style="margin:0">Upload — Drag & Drop</h2>
+        <div class="small" style="margin-top:6px">Drop files on the area below or click to choose. Supports images & videos.</div>
+
+        <div id="dropArea" class="uploadArea" style="margin-top:12px">
+          <div id="dropText">Drop images or videos here — or click</div>
+          <input id="fileInput" type="file" accept="image/*,video/*" style="display:none" />
+          <div class="status small" id="dropHint">Max single file size depends on your Supabase plan.</div>
+          <div class="progress" style="margin-top:12px"><i id="progressBar"></i></div>
+          <div id="uploadStatus" class="status"></div>
+        </div>
+
+        <div style="margin-top:12px; display:flex; gap:8px; justify-content:space-between; align-items:center">
+          <div><button id="uploadBtn">Upload Selected</button></div>
+          <div class="small">Logged in as: <span id="userEmail">guest</span></div>
+        </div>
+
+        <div id="adminControls" class="adminPanel" style="display:none">
+          <h3 style="margin:6px 0 10px 0">Admin Panel</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="deleteAllBtn" class="btn danger">Delete All Files</button>
+            <button id="refreshAllBtn" class="btn">Refresh Galleries</button>
+          </div>
+          <div class="small" style="margin-top:8px">Admin email list is stored in the page JS (edit ADMINS[]).</div>
+        </div>
+
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- Supabase JS -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+/* =========================
+   CONFIG — change as needed
+   ========================= */
+const SUPABASE_URL = "https://wlrblfoznytncheudbpl.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndscmJsZm96bnl0bmNoZXVkYnBsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQzNDU3MTcsImV4cCI6MjA3OTkyMTcxN30.9LW91GNdZ94mCHxAUT353gomZn0hLrxqsFyyCkPE-5I";
+
+// Add admin emails here (exact user emails). Make sure to include your email.
+const ADMINS = ["youremail@example.com"];
+
+/* =========================
+   Init Supabase client
+   ========================= */
+const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+/* =========================
+   AUTH UI & helpers
+   ========================= */
+const emailIn = document.getElementById("emailIn");
+const passIn = document.getElementById("passIn");
+const signupBtn = document.getElementById("signupBtn");
+const signinBtn = document.getElementById("signinBtn");
+const signoutBtn = document.getElementById("signoutBtn");
+const userInfo = document.getElementById("userInfo");
+const userEmail = document.getElementById("userEmail");
+const adminControls = document.getElementById("adminControls");
+
+async function updateUserUI() {
+  const { data } = await client.auth.getUser();
+  const user = data?.user ?? null;
+  if (user) {
+    userInfo.innerText = user.email;
+    userEmail.innerText = user.email;
+    signoutBtn.style.display = "inline-block";
+    signupBtn.style.display = "none";
+    signinBtn.style.display = "none";
+    // show admin if in list
+    if (ADMINS.includes(user.email)) {
+      adminControls.style.display = "block";
+    } else {
+      adminControls.style.display = "none";
+    }
+  } else {
+    userInfo.innerText = "Not signed in";
+    userEmail.innerText = "guest";
+    signoutBtn.style.display = "none";
+    signupBtn.style.display = "inline-block";
+    signinBtn.style.display = "inline-block";
+    adminControls.style.display = "none";
+  }
+}
+
+signupBtn.onclick = async () => {
+  const email = emailIn.value.trim();
+  const pass = passIn.value;
+  if (!email || !pass) return alert("email + password required");
+  const { data, error } = await client.auth.signUp({ email, password: pass });
+  if (error) return alert("Sign up error: " + error.message);
+  alert("Sign-up successful — check your email to confirm (if required).");
+  updateUserUI();
+};
+
+signinBtn.onclick = async () => {
+  const email = emailIn.value.trim();
+  const pass = passIn.value;
+  if (!email || !pass) return alert("email + password required");
+  const { data, error } = await client.auth.signInWithPassword({ email, password: pass });
+  if (error) return alert("Sign in error: " + error.message);
+  updateUserUI();
+};
+
+signoutBtn.onclick = async () => {
+  await client.auth.signOut();
+  updateUserUI();
+};
+
+client.auth.onAuthStateChange(() => updateUserUI());
+updateUserUI();
+
+/* =========================
+   Drag & Drop + Selected file
+   ========================= */
+const dropArea = document.getElementById("dropArea");
+const fileInput = document.getElementById("fileInput");
+const uploadBtn = document.getElementById("uploadBtn");
+const progressBar = document.getElementById("progressBar");
+const uploadStatus = document.getElementById("uploadStatus");
+
+let selectedFile = null;
+
+dropArea.addEventListener("click", ()=> fileInput.click());
+fileInput.addEventListener("change", (e)=> {
+  selectedFile = e.target.files[0];
+  dropText.innerText = selectedFile ? selectedFile.name : "Drop images or videos here — or click";
+});
+
+dropArea.addEventListener("dragover", (e)=>{ e.preventDefault(); dropArea.classList.add("dragover"); });
+dropArea.addEventListener("dragleave", ()=> dropArea.classList.remove("dragover"));
+dropArea.addEventListener("drop", (e)=> {
+  e.preventDefault();
+  dropArea.classList.remove("dragover");
+  const f = e.dataTransfer.files[0];
+  if (f) { selectedFile = f; dropText.innerText = f.name; }
+});
+
+/* =========================
+   Upload helpers
+   ========================= */
+function resetProgress(){ progressBar.style.width = "0%"; progressBar.parentElement.style.display = "block"; }
+function setProgress(percent){ progressBar.style.width = percent + "%"; }
+function finishProgress(){ progressBar.style.width = "100%"; setTimeout(()=> progressBar.parentElement.style.display = "none", 400); }
+
+/* Simulated progress: grows until upload finishes */
+function simulatedProgress(promise) {
+  resetProgress();
+  let pct = 6;
+  setProgress(pct);
+  const t = setInterval(()=>{
+    pct += Math.max(1, Math.random()*6);
+    if (pct >= 93) pct = 93;
+    setProgress(Math.floor(pct));
+  }, 220);
+
+  return promise.finally(()=>{
+    clearInterval(t);
+    setProgress(100);
+    setTimeout(()=> progressBar.parentElement.style.display = "none", 300);
+  });
+}
+
+/* Determine bucket by file type */
+function bucketForFile(file){
+  if (!file) return null;
+  const type = file.type || "";
+  if (type.startsWith("image/")) return "images";
+  if (type.startsWith("video/")) return "videos";
+  // fallback: use images
+  return "images";
+}
+
+/* Upload flow: uses client.storage.upload (no native progress) + simulatedProgress */
+async function uploadSelectedFile(file){
+  if (!file) return alert("Select a file first");
+  const bucket = bucketForFile(file);
+  const path = file.name;
+
+  uploadStatus.innerText = `Uploading ${file.name} → ${bucket} ...`;
+  // create upload promise
+  const upPromise = client.storage.from(bucket).upload(path, file, { cacheControl: "3600", upsert: false });
+
+  // wrap with simulated progress
+  const wrapped = simulatedProgress(upPromise.then(r=>{
+    if (r.error) throw r.error;
+    return r;
+  }));
+
+  try {
+    const res = await wrapped;
+    uploadStatus.innerText = `Upload finished: ${file.name}`;
+    // wait briefly and refresh correct gallery
+    setTimeout(()=> {
+      if (bucket === "videos") loadVideos();
+      else loadImages();
+    }, 600);
+  } catch (err) {
+    uploadStatus.innerText = "Upload error: " + (err.message || err.toString());
+    console.error(err);
+  }
+}
+
+/* UI upload button */
+uploadBtn.addEventListener("click", ()=> {
+  if (!selectedFile) return alert("Choose or drop a file first.");
+  uploadSelectedFile(selectedFile);
+});
+
+/* Also allow selection via input & immediate upload (optional) */
+fileInput.addEventListener("change", (e)=>{
+  if (e.target.files[0]) {
+    selectedFile = e.target.files[0];
+    // optionally auto-upload:
+    // uploadSelectedFile(selectedFile);
+  }
+});
+
+/* =========================
+   Galleries: load/list/render
+   ========================= */
+const videoGallery = document.getElementById("videoGallery");
+const imageGallery = document.getElementById("imageGallery");
+
+async function loadVideos(){
+  videoGallery.innerHTML = `<div class="small" style="padding:10px;color:var(--muted)">Loading videos...</div>`;
+  const { data, error } = await client.storage.from("videos").list("", { limit: 400, sortBy:{column:"name", order:"desc"} });
+  if (error) { videoGallery.innerHTML = `<div class="small" style="padding:10px;color:#ffa3a3">Error loading</div>`; console.error(error); return; }
+  if (!data || data.length===0){ videoGallery.innerHTML = `<div class="small" style="padding:10px;color:var(--muted)">No videos found</div>`; return; }
+
+  videoGallery.innerHTML = "";
+  data.forEach(file => {
+    const name = file.name;
+    const url = `${SUPABASE_URL}/storage/v1/object/public/videos/${encodeURIComponent(name)}`;
+
+    const card = document.createElement("div"); card.className = "card";
+    card.innerHTML = `
+      <div style="position:relative">
+        <video muted preload="metadata" playsinline src="${url}"></video>
+        <div class="hoverPreview"><small class="small">Preview</small></div>
+      </div>
+      <div class="meta">
+        <div class="name" title="${name}">${name}</div>
+        <div class="actions">
+          <button class="btn" data-action="rename" data-path="${name}">Rename</button>
+          <button class="btn" data-action="delete" data-path="${name}">Delete</button>
+        </div>
+      </div>`;
+    videoGallery.appendChild(card);
+
+    // hover preview: play/pause on card hover
+    const vid = card.querySelector("video");
+    card.addEventListener("mouseenter", ()=> { vid.currentTime = 0; vid.muted = true; vid.play().catch(()=>{}); });
+    card.addEventListener("mouseleave", ()=> { vid.pause(); vid.currentTime = 0; });
+  });
+  attachGalleryEvents();
+}
+
+async function loadImages(){
+  imageGallery.innerHTML = `<div class="small" style="padding:10px;color:var(--muted)">Loading images...</div>`;
+  const { data, error } = await client.storage.from("images").list("", { limit: 400, sortBy:{column:"name", order:"desc"} });
+  if (error) { imageGallery.innerHTML = `<div class="small" style="padding:10px;color:#ffa3a3">Error loading</div>`; console.error(error); return; }
+  if (!data || data.length===0){ imageGallery.innerHTML = `<div class="small" style="padding:10px;color:var(--muted)">No images found</div>`; return; }
+
+  imageGallery.innerHTML = "";
+  data.forEach(file => {
+    const name = file.name;
+    const url = `${SUPABASE_URL}/storage/v1/object/public/images/${encodeURIComponent(name)}`;
+
+    const card = document.createElement("div"); card.className = "card";
+    card.innerHTML = `
+      <a href="${url}" target="_blank" style="display:block">
+        <img src="${url}" alt="${name}">
+      </a>
+      <div class="meta">
+        <div class="name" title="${name}">${name}</div>
+        <div class="actions">
+          <button class="btn" data-action="rename" data-path="${name}">Rename</button>
+          <button class="btn" data-action="delete" data-path="${name}">Delete</button>
+        </div>
+      </div>`;
+    imageGallery.appendChild(card);
+  });
+  attachGalleryEvents();
+}
+
+/* =========================
+   Attach delete / rename handlers
+   ========================= */
+function attachGalleryEvents(){
+  document.querySelectorAll(".btn[data-action]").forEach(btn=>{
+    btn.onclick = async (e)=>{
+      const action = btn.dataset.action;
+      const path = btn.dataset.path;
+      // determine bucket: button is inside videoGallery? or imageGallery?
+      const parent = btn.closest(".gallery");
+      const bucket = parent === videoGallery ? "videos" : "images";
+
+      if (action === "delete"){
+        if (!confirm(`Delete ${path} from ${bucket}? This cannot be undone.`)) return;
+        const { error } = await client.storage.from(bucket).remove([path]);
+        if (error) return alert("Delete error: " + error.message);
+        // refresh
+        if (bucket === "videos") loadVideos(); else loadImages();
+      }
+
+      if (action === "rename"){
+        const newName = prompt("Enter new name (keep file extension):", path);
+        if (!newName || newName.trim() === "" ) return;
+        // fetch file blob, upload with new name, delete old
+        try {
+          const publicUrl = `${SUPABASE_URL}/storage/v1/object/public/${bucket}/${encodeURIComponent(path)}`;
+          const blobRes = await fetch(publicUrl);
+          if (!blobRes.ok) throw new Error("Failed to fetch file for rename");
+          const blob = await blobRes.blob();
+          // upload new
+          const uploadRes = await client.storage.from(bucket).upload(newName, blob, { upsert: false });
+          if (uploadRes.error) throw uploadRes.error;
+          // delete old
+          const delRes = await client.storage.from(bucket).remove([path]);
+          if (delRes.error) console.warn("Warning: renamed but old file not removed", delRes.error);
+          // refresh
+          if (bucket === "videos") loadVideos(); else loadImages();
+          alert("Rename successful");
+        } catch (err) {
+          console.error(err);
+          alert("Rename failed: " + (err.message || err));
+        }
+      }
+    };
+  });
+}
+
+/* =========================
+   Admin actions
+   ========================= */
+document.getElementById("deleteAllBtn").onclick = async () => {
+  if (!confirm("Confirm: delete ALL files in videos AND images? This cannot be undone.")) return;
+  // list & delete
+  try {
+    const { data: vids } = await client.storage.from("videos").list("", { limit: 500 });
+    const { data: imgs } = await client.storage.from("images").list("", { limit: 500 });
+    const toRemoveVideos = vids ? vids.map(f=>f.name) : [];
+    const toRemoveImages = imgs ? imgs.map(f=>f.name) : [];
+    if (toRemoveVideos.length) await client.storage.from("videos").remove(toRemoveVideos);
+    if (toRemoveImages.length) await client.storage.from("images").remove(toRemoveImages);
+    alert("All files removed (if any existed)");
+    loadVideos(); loadImages();
+  } catch (err){ alert("Error deleting all: " + err.message); }
+};
+
+document.getElementById("refreshAllBtn").onclick = ()=> { loadVideos(); loadImages(); };
+
+/* =========================
+   Init load
+   ========================= */
+loadVideos(); loadImages();
+</script>
+</body>
+</html>
